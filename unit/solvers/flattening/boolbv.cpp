@@ -51,6 +51,67 @@ SCENARIO("boolbvt", "[core][solvers][flattening][boolbvt]")
   }
 }
 
+SCENARIO("boolbvt floor_mod", "[core][solvers][flattening][boolbvt]")
+{
+  console_message_handlert message_handler;
+  message_handler.set_verbosity(0);
+
+  // the flattening of (a floor_mod b) = expected is satisfiable
+  auto holds = [&](const exprt &a, const exprt &b, const exprt &expected)
+  {
+    satcheckt satcheck(message_handler);
+    boolbvt boolbv(empty_namespace, satcheck, message_handler);
+    boolbv << equal_exprt(floor_mod_exprt{a, b}, expected);
+    return boolbv() == decision_proceduret::resultt::D_SATISFIABLE;
+  };
+
+  GIVEN("signed operands")
+  {
+    signedbv_typet s8(8);
+    auto c = [&](int i) { return from_integer(i, s8); };
+
+    THEN("the result has the sign of the divisor")
+    {
+      REQUIRE(holds(c(7), c(3), c(1)));
+      REQUIRE(holds(c(-7), c(3), c(2)));
+      REQUIRE(holds(c(7), c(-3), c(-2)));
+      REQUIRE(holds(c(-7), c(-3), c(-1)));
+      REQUIRE(holds(c(6), c(-3), c(0)));
+      REQUIRE(holds(c(-6), c(3), c(0)));
+      REQUIRE(holds(c(0), c(-3), c(0)));
+    }
+
+    THEN("it differs from the truncating mod for mixed signs")
+    {
+      REQUIRE_FALSE(holds(c(-7), c(3), c(-1)));
+      REQUIRE_FALSE(holds(c(7), c(-3), c(1)));
+    }
+
+    THEN("it holds for symbolic operands")
+    {
+      // for a positive divisor, the result is never negative
+      satcheckt satcheck(message_handler);
+      boolbvt boolbv(empty_namespace, satcheck, message_handler);
+      symbol_exprt x{"x", s8};
+      boolbv << binary_relation_exprt{floor_mod_exprt{x, c(3)}, ID_lt, c(0)};
+      REQUIRE(boolbv() == decision_proceduret::resultt::D_UNSATISFIABLE);
+    }
+  }
+
+  GIVEN("unsigned operands")
+  {
+    unsignedbv_typet u8(8);
+    auto c = [&](int i) { return from_integer(i, u8); };
+
+    THEN("the result is the remainder")
+    {
+      REQUIRE(holds(c(7), c(3), c(1)));
+      REQUIRE(holds(c(250), c(7), c(5)));
+      REQUIRE_FALSE(holds(c(7), c(3), c(2)));
+    }
+  }
+}
+
 SCENARIO(
   "boolbvt convert_let with a byte_update in an unbounded array value",
   "[core][solvers][flattening][boolbvt]")
@@ -94,5 +155,41 @@ SCENARIO(
       boolbv << let;
       REQUIRE(boolbv() == decision_proceduret::resultt::D_SATISFIABLE);
     }
+  }
+}
+
+SCENARIO(
+  "boolbvt reads from a uniform array at a symbolic index",
+  "[core][solvers][flattening][boolbvt]")
+{
+  // whether a read from `size` elements that all equal 5 can differ from 5
+  const unsignedbv_typet u8{8};
+  auto read_differs =
+    [&u8](std::size_t size, const typet &index_type, const mp_integer &value)
+  {
+    satcheckt satcheck{null_message_handler};
+    boolbvt boolbv{empty_namespace, satcheck, null_message_handler};
+    // the array's index type is the narrow type of the index
+    array_typet array_type{u8, from_integer(size, unsignedbv_typet{32})};
+    array_type.index_type_nonconst() = index_type;
+    const array_exprt array{
+      exprt::operandst(size, from_integer(5, u8)), array_type};
+    const symbol_exprt index{"index", index_type};
+    boolbv << equal_exprt{index, from_integer(value, index_type)};
+    boolbv << notequal_exprt{index_exprt{array, index}, from_integer(5, u8)};
+    return boolbv() == decision_proceduret::resultt::D_SATISFIABLE;
+  };
+
+  GIVEN("Two equal elements and a one-bit index, which cannot hold the size")
+  {
+    REQUIRE_FALSE(read_differs(2, unsignedbv_typet{1}, 0));
+    REQUIRE_FALSE(read_differs(2, unsignedbv_typet{1}, 1));
+  }
+
+  GIVEN("A signed index type that cannot hold the size")
+  {
+    // the lower bound is kept: a negative index is out of bounds
+    REQUIRE(read_differs(2, signedbv_typet{2}, -1));
+    REQUIRE_FALSE(read_differs(2, signedbv_typet{2}, 1));
   }
 }
