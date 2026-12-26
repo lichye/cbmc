@@ -297,8 +297,8 @@ propt::resultt satcheck_minisat2_baset<T>::do_prop_solve(const bvt &assumptions)
   catch(const Minisat::OutOfMemoryException &)
   {
     log.error() << "SAT checker ran out of memory" << messaget::eom;
-    status=statust::ERROR;
-    return resultt::P_ERROR;
+    status = statust::ERROR;
+    throw std::bad_alloc();
   }
 }
 
