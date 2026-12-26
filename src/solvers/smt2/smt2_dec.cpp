@@ -15,6 +15,8 @@ Author: Daniel Kroening, kroening@kroening.com
 
 #include "smt2irep.h"
 
+#include <cctype>
+#include <cstring>
 #include <fstream>
 
 std::string smt2_dect::decision_procedure_text() const
@@ -31,6 +33,18 @@ std::string smt2_dect::decision_procedure_text() const
      solver==solvert::Z3?"Z3":
      "(unknown)");
   // clang-format on
+}
+
+/// Whether the start of the solver diagnostics \p path reports a failed
+/// allocation.
+static bool reports_out_of_memory(const std::string &path)
+{
+  char text[4096] = {};
+  std::ifstream(path).read(text, sizeof(text) - 1);
+  for(char &c : text)
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return std::strstr(text, "out of memory") || std::strstr(text, "bad_alloc") ||
+         std::strstr(text, "cannot allocate memory");
 }
 
 decision_proceduret::resultt smt2_dect::dec_solve(const exprt &assumption)
@@ -156,7 +170,15 @@ decision_proceduret::resultt smt2_dect::dec_solve(const exprt &assumption)
   }
 
   std::ifstream in(temp_file_stdout());
-  return read_result(in);
+  const auto result = read_result(in);
+  // a failed solve whose solver reported a failed allocation on stderr, e.g.
+  // Yices: 'Out of memory', Z3: '(error "out of memory")', C++: bad_alloc,
+  // GMP (e.g. inside Yices) and ENOMEM text: 'Cannot allocate memory'
+  if(
+    result == resultt::D_ERROR && res != 0 &&
+    reports_out_of_memory(temp_file_stderr()))
+    solver_allocation_failed = true;
+  return result;
 }
 
 static std::string drop_quotes(std::string src)

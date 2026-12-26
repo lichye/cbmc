@@ -41,6 +41,13 @@ public:
 
   std::string decision_procedure_text() const override;
 
+  /// True if a solver process exited with an error after reporting that it
+  /// ran out of memory, e.g. under an address-space limit.
+  bool solver_out_of_memory() const
+  {
+    return solver_allocation_failed;
+  }
+
 protected:
   std::string solver_binary_or_empty;
   message_handlert &message_handler;
@@ -49,6 +56,9 @@ protected:
   /// Everything except the footer is cached, so that output files can be
   /// rewritten with varying footers.
   std::stringstream cached_output;
+
+  // A solver process reported running out of memory.
+  bool solver_allocation_failed = false;
 
   resultt read_result(std::istream &in);
 };
