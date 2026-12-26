@@ -6,6 +6,17 @@ Author: Daniel Kroening
 
 \*******************************************************************/
 
+#include <util/arith_tools.h>
+#include <util/bitvector_types.h>
+#include <util/namespace.h>
+#include <util/simplify_expr.h>
+#include <util/std_expr.h>
+#include <util/symbol_table.h>
+
+#include <solvers/floatbv/float_approximation.h>
+#include <solvers/floatbv/float_bv.h>
+#include <solvers/floatbv/float_utils.h>
+#include <solvers/sat/satcheck.h>
 #include <testing-utils/message.h>
 #include <testing-utils/use_catch.h>
 
@@ -13,10 +24,6 @@ Author: Daniel Kroening
 #include <iostream>
 #include <limits>
 #include <random>
-
-#include <solvers/floatbv/float_approximation.h>
-#include <solvers/floatbv/float_utils.h>
-#include <solvers/sat/satcheck.h>
 
 typedef std::uniform_int_distribution<unsigned> distt;
 
@@ -418,4 +425,48 @@ SCENARIO("float_utils_fma", "[core][solvers][floatbv][float_utils]")
       check_fma(-5.0f, 0x1.555556p-2f, 0x1.d55556p+0f, 0x1.555554p-3f);
     }
   }
+}
+
+static void
+check_from_one_bit_integer(const mp_integer &value, const typet &type)
+{
+  const bool is_signed = type.id() == ID_signedbv;
+  const auto spec = ieee_float_spect::double_precision();
+  ieee_floatt expected{spec, ieee_floatt::ROUND_TO_EVEN};
+  expected.from_integer(value);
+
+  INFO((is_signed ? "signed" : "unsigned") << " 1 bit: " << value);
+
+  satcheckt satcheck{null_message_handler};
+  float_utilst float_utils{satcheck};
+  float_utils.spec = spec;
+  const bvt src = bv_utilst{satcheck}.build_constant(value, 1);
+  const bvt result = is_signed ? float_utils.from_signed_integer(src)
+                               : float_utils.from_unsigned_integer(src);
+  REQUIRE(satcheck.prop_solve() == satcheckt::resultt::P_SATISFIABLE);
+  REQUIRE(float_utils.get(result) == expected);
+
+  const symbol_tablet symbol_table;
+  const namespacet ns{symbol_table};
+  const exprt operand = from_integer(value, type);
+  const exprt rounding =
+    from_integer(ieee_floatt::ROUND_TO_EVEN, unsignedbv_typet{32});
+  const float_bvt float_bv;
+  const exprt converted = simplify_expr(
+    is_signed ? float_bv.from_signed_integer(operand, rounding, spec)
+              : float_bv.from_unsigned_integer(operand, rounding, spec),
+    ns);
+  REQUIRE(converted.is_constant());
+  REQUIRE(ieee_float_valuet{to_constant_expr(converted)} == expected);
+}
+
+TEST_CASE(
+  "Conversion from one-bit integers",
+  "[core][solvers][floatbv][float_utils][float_bv]")
+{
+  for(const auto &value : {mp_integer{0}, mp_integer{1}})
+    check_from_one_bit_integer(value, unsignedbv_typet{1});
+
+  for(const auto &value : {mp_integer{0}, mp_integer{-1}})
+    check_from_one_bit_integer(value, signedbv_typet{1});
 }

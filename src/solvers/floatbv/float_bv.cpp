@@ -1301,8 +1301,8 @@ void float_bvt::normalization_shift(
   PRECONDITION(fraction_bits != 0);
 
   // Shifting by up to fraction_bits - 1 needs address_bits(fraction_bits)
-  // stages.
-  std::size_t depth = address_bits(fraction_bits);
+  // stages; a single bit is already normalized (address_bits(1) is 1).
+  std::size_t depth = fraction_bits == 1 ? 0 : address_bits(fraction_bits);
 
   // sign-extend to ensure the arithmetic below cannot result in
   // overflow/underflow
